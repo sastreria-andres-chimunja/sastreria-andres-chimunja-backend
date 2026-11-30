@@ -278,11 +278,15 @@ export const updatePedido = async (idPedido, pedido) => {
 
     if (anterior) await terminarItemsAlCerrarPedido(idPedido, anterior.idEstado, pedido.idEstado, trx);
 
-    // La comisión de valor fijo es solo para confecciones: si el pedido deja
-    // de serlo, sus ítems sin pagar vuelven a pagarse por %.
+    // La comisión de valor fijo y los insumos son solo para confecciones: si
+    // el pedido deja de serlo, sus ítems sin pagar vuelven a pagarse por %
+    // y sin descuento de insumos.
     const tipo = await trx("tipoPedido").where({ idTipoPedido: pedido.idTipoPedido }).first("nombre");
     if (!/confecci/i.test(tipo?.nombre ?? "")) {
-      await trx("itemPedido").where({ idPedido, pagado: false }).whereNotNull("valorComision").update({ valorComision: null });
+      await trx("itemPedido")
+        .where({ idPedido, pagado: false })
+        .where((q) => q.whereNotNull("valorComision").orWhereNotNull("valorInsumos"))
+        .update({ valorComision: null, valorInsumos: null });
     }
 
     // "Estado del pedido" también se puede editar a mano acá (sin pasar por

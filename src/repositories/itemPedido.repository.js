@@ -296,19 +296,20 @@ export const getItemPedidoById = async (idItemPedido, qb = db) => {
 };
 
 /**
- * Valor fijo de comisión del ítem, solo si el pedido es de CONFECCIÓN (en
- * arreglos siempre null: se paga por %). undefined = no vino en la petición
- * (al editar, se deja el que ya tenía); "" o null = sin valor fijo.
+ * Valores que solo aplican a ítems de CONFECCIÓN (comisión fija e insumos
+ * que se le cobran al empleado; en arreglos siempre null). undefined = no
+ * vino en la petición (al editar, se deja el que ya tenía); "" o null = sin
+ * valor.
  */
-const valorComisionPermitido = async (idPedido, valorComision, qb = db) => {
-  if (valorComision === undefined) return undefined;
+const valorSoloConfeccion = async (idPedido, valor, qb = db) => {
+  if (valor === undefined) return undefined;
   const pedido = await qb("pedido as p")
     .leftJoin("tipoPedido as tp", "tp.idTipoPedido", "p.idTipoPedido")
     .where("p.idPedido", idPedido).first("tp.nombre");
   const esConfeccion = /confecci/i.test(pedido?.nombre ?? "");
-  if (!esConfeccion || valorComision === null || valorComision === "") return null;
-  const v = Number(valorComision);
-  if (!Number.isFinite(v) || v < 0) throw new Error("El valor de la comisión debe ser un número mayor o igual a 0.");
+  if (!esConfeccion || valor === null || valor === "") return null;
+  const v = Number(valor);
+  if (!Number.isFinite(v) || v < 0) throw new Error("La comisión y los insumos deben ser números mayores o iguales a 0.");
   return v;
 };
 
@@ -324,7 +325,8 @@ export const createItemPedido = async (item) => {
     // ajusta después desde Nómina). Una pestaña con una versión vieja de la
     // app abierta seguía mandando 0 y el ítem quedaba sin pago al empleado.
     comisionEmpleado: Number(item.comisionEmpleado) > 0 ? item.comisionEmpleado : 50,
-    valorComision: (await valorComisionPermitido(item.idPedido, item.valorComision)) ?? null,
+    valorComision: (await valorSoloConfeccion(item.idPedido, item.valorComision)) ?? null,
+    valorInsumos: (await valorSoloConfeccion(item.idPedido, item.valorInsumos)) ?? null,
     descripcion: mayus(item.descripcion),
     observacion: mayus(item.observacion) || null,
     fechaEntrega: parseFecha(item.fechaEntrega),
@@ -363,7 +365,8 @@ export const updateItemPedido = async (idItemPedido, item) => {
     // (null) ni cuando el empleado no cambió (undefined).
     if (fechaAsignado instanceof Date) await verificarCupoDiario(item.valor, idItemPedido, trx);
     const actual = await trx(TABLE).where({ idItemPedido }).first("idPedido");
-    const valorComision = await valorComisionPermitido(actual?.idPedido, item.valorComision, trx);
+    const valorComision = await valorSoloConfeccion(actual?.idPedido, item.valorComision, trx);
+    const valorInsumos = await valorSoloConfeccion(actual?.idPedido, item.valorInsumos, trx);
     const data = {
       idEmpleado,
       idEstado,
@@ -373,6 +376,7 @@ export const updateItemPedido = async (idItemPedido, item) => {
       // (antes se ponía en 0 y el empleado quedaba sin pago).
       ...(item.comisionEmpleado != null && { comisionEmpleado: item.comisionEmpleado }),
       ...(valorComision !== undefined && { valorComision }),
+      ...(valorInsumos !== undefined && { valorInsumos }),
       descripcion: mayus(item.descripcion),
       observacion: mayus(item.observacion) || null,
       fechaEntrega: parseFecha(item.fechaEntrega),

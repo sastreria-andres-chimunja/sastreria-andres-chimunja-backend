@@ -40,7 +40,7 @@ export const getResumenPeriodo = async (idEmpleado, fechaInicio, fechaFin) => {
     .leftJoin("tipoPedido as tp", "tp.idTipoPedido", "p.idTipoPedido")
     .select(
       "ip.idItemPedido", "ip.idPedido", "ip.descripcion", "ip.valor", "tp.nombre as nombreTipoPedido",
-      "ip.comisionEmpleado", "ip.valorComision", "ip.fechaTerminado", "ip.pagado",
+      "ip.comisionEmpleado", "ip.valorComision", "ip.valorInsumos", "ip.fechaTerminado", "ip.pagado",
       db.raw(`c.nombres || ' ' || c.apellidos as "nombreCliente"`),
     );
   if (desde) itemsQuery = itemsQuery.where("ip.fechaTerminado", ">=", desde);
@@ -171,6 +171,7 @@ export const getNominaEmpleado = async (idEmpleado, fechaInicio, fechaFin, histo
       "ip.valor",
       "ip.comisionEmpleado",
       "ip.valorComision",
+      "ip.valorInsumos",
       "ip.fechaEntrega",
       "ip.idEstado",
       "p.idPedido",
@@ -291,6 +292,7 @@ export const liquidarNomina = async (idEmpleado) => {
     valor: Number(i.valor ?? 0),
     comisionEmpleado: Number(i.comisionEmpleado ?? 0),
     valorComision: i.valorComision != null ? Number(i.valorComision) : null,
+    valorInsumos: i.valorInsumos != null ? Number(i.valorInsumos) : null,
   }));
 
   return {
