@@ -37,8 +37,9 @@ export const getResumenPeriodo = async (idEmpleado, fechaInicio, fechaFin) => {
   )
     .leftJoin("pedido as p", "p.idPedido", "ip.idPedido")
     .leftJoin("cliente as c", "c.idCliente", "p.idCliente")
+    .leftJoin("tipoPedido as tp", "tp.idTipoPedido", "p.idTipoPedido")
     .select(
-      "ip.idItemPedido", "ip.idPedido", "ip.descripcion", "ip.valor",
+      "ip.idItemPedido", "ip.idPedido", "ip.descripcion", "ip.valor", "tp.nombre as nombreTipoPedido",
       "ip.comisionEmpleado", "ip.valorComision", "ip.fechaTerminado", "ip.pagado",
       db.raw(`c.nombres || ' ' || c.apellidos as "nombreCliente"`),
     );

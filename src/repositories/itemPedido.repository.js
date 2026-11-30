@@ -230,6 +230,7 @@ const BASE_QUERY = (qb = db) =>
     .leftJoin("pedido as p", "p.idPedido", `${TABLE}.idPedido`)
     .leftJoin("cliente as c", "c.idCliente", "p.idCliente")
     .leftJoin("estado as ep", "ep.idEstado", "p.idEstado")
+    .leftJoin("tipoPedido as tp", "tp.idTipoPedido", "p.idTipoPedido")
     .select(
       `${TABLE}.*`,
       qb.raw(`emp.nombres || ' ' || emp.apellidos as "nombreEmpleado"`),
@@ -237,6 +238,9 @@ const BASE_QUERY = (qb = db) =>
       // Estado del PEDIDO: la nómina excluye ítems de pedidos "No realizado",
       // y el filtro de terminados de Ítems/Mis ítems debe excluirlos igual.
       `ep.nombre as nombreEstadoPedido`,
+      // Tipo del pedido: en confecciones, empleados y asistente no ven el
+      // valor del ítem, solo lo que se le paga al empleado.
+      `tp.nombre as nombreTipoPedido`,
       `m.tipoPrenda as tipoPrendaMedida`,
       qb.raw(`c.nombres || ' ' || c.apellidos as "nombreCliente"`),
       `c.telefono as telefonoCliente`,
