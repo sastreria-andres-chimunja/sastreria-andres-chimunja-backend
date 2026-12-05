@@ -28,6 +28,13 @@ export function diaSiguiente(yyyyMmDd) {
   return `${fecha.getUTCFullYear()}-${String(fecha.getUTCMonth() + 1).padStart(2, "0")}-${String(fecha.getUTCDate()).padStart(2, "0")}`;
 }
 
+// Un solo formateador para todo el proceso: crear un Intl.DateTimeFormat
+// cuesta ~0,1 ms y la Hoja de trabajo formatea ~11.000 fechas por carga
+// (~1 s de más si se crea uno por fecha).
+const FORMATO_BOGOTA = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "America/Bogota", day: "2-digit", month: "2-digit", year: "numeric",
+});
+
 /**
  * Formatea una fecha de PostgreSQL a "dd/mm/yyyy".
  * - Columnas `date` → pg las devuelve como string "yyyy-mm-dd"
@@ -46,9 +53,7 @@ export function formatFecha(dbDate) {
   if (dbDate instanceof Date) {
     // Día en hora de Colombia (no UTC): algo hecho a las 8 pm del 10/11 en
     // Colombia ya es 11/11 en UTC y se mostraba con la fecha del día siguiente.
-    return new Intl.DateTimeFormat("en-GB", {
-      timeZone: "America/Bogota", day: "2-digit", month: "2-digit", year: "numeric",
-    }).format(dbDate); // "dd/mm/yyyy"
+    return FORMATO_BOGOTA.format(dbDate); // "dd/mm/yyyy"
   }
 
   return null;
