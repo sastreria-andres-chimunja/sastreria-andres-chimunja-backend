@@ -1,7 +1,7 @@
 /**
  * Lo que gana el empleado por un ítem: el valor fijo de comisión si el ítem
  * lo tiene (confecciones) o valor × % de comisión (arreglos y el resto),
- * menos los insumos de confección que se le cobran (si los hay).
+ * menos los insumos de arreglo que se le cobran (si los hay).
  */
 export const valorEmpleadoItem = (item) =>
   (item.valorComision != null

@@ -30,48 +30,31 @@ const TOTAL_ABONADO = `(
   WHERE mv."tipoReferencia" = 'pedido' AND mv."idReferencia" = "${TABLE}"."idPedido"
 ) as "totalAbonado"`;
 
-// Cantidad de ítems del pedido y cuántos ya están Terminado o Entregado
-// (ambos cuentan como "trabajo terminado" -- Entregado es simplemente un
-// paso más allá de Terminado) -- para mostrar "X/Y ítems terminados" en
-// la tarjeta sin tener que traer cada ítem completo.
-const TOTAL_ITEMS = `(
-  SELECT COUNT(*) FROM "itemPedido" ip WHERE ip."idPedido" = "${TABLE}"."idPedido"
-) as "totalItems"`;
-
-const ITEMS_TERMINADOS = `(
-  SELECT COUNT(*) FROM "itemPedido" ip
-  JOIN estado e2 ON e2."idEstado" = ip."idEstado"
-  WHERE ip."idPedido" = "${TABLE}"."idPedido" AND LOWER(e2.nombre) IN ('terminado', 'entregado')
-) as "itemsTerminados"`;
-
-// Cuántos ítems del pedido ya tienen empleado asignado (idEmpleado no nulo)
-// -- independiente de EMPLEADO_ASIGNADO más abajo, que solo muestra un
-// nombre cuando TODOS quedaron para el mismo empleado. Este contador
-// informa el progreso de asignación aunque esté repartido entre varios o
-// todavía falten ítems por asignar ("1/3 ítems asignados").
-const ITEMS_ASIGNADOS = `(
-  SELECT COUNT(*) FROM "itemPedido" ip
-  WHERE ip."idPedido" = "${TABLE}"."idPedido" AND ip."idEmpleado" IS NOT NULL
-) as "itemsAsignados"`;
-
-// Nombre del empleado a mostrar en la tarjeta de "Hoja de trabajo":
-// - Si el pedido no tiene ítems, o alguno todavía no tiene empleado
-//   asignado, no se muestra nombre (NULL) -- el paquete no está completo
-//   "para" nadie todavía.
-// - Si TODOS los ítems están asignados al mismo empleado, se muestra su
-//   nombre.
-// - Si están repartidos entre 2+ empleados distintos, se muestra "Varios".
-const EMPLEADO_ASIGNADO = `(
-  SELECT CASE
-    WHEN COUNT(*) = 0 THEN NULL
-    WHEN COUNT(*) FILTER (WHERE ip."idEmpleado" IS NULL) > 0 THEN NULL
-    WHEN COUNT(DISTINCT ip."idEmpleado") = 1 THEN MAX(e2.nombres || ' ' || e2.apellidos)
-    ELSE 'Varios'
-  END
+// Resumen de los ítems de cada pedido en UNA sola pasada (antes eran 4
+// subconsultas que recorrían los ítems por separado):
+// - totalItems / itemsTerminados: "X/Y ítems terminados" en la tarjeta
+//   (Terminado y Entregado cuentan como trabajo terminado).
+// - itemsAsignados: cuántos ya tienen empleado ("1/3 ítems asignados"),
+//   aunque estén repartidos entre varios.
+// - empleadoAsignado: nombre del empleado a mostrar en la tarjeta de "Hoja
+//   de trabajo": NULL si no hay ítems o alguno sigue sin empleado; el
+//   nombre si TODOS son del mismo; "Varios" si están repartidos.
+const RESUMEN_ITEMS_JOIN = `LEFT JOIN LATERAL (
+  SELECT
+    COUNT(*) AS "totalItems",
+    COUNT(*) FILTER (WHERE LOWER(e2.nombre) IN ('terminado', 'entregado')) AS "itemsTerminados",
+    COUNT(ip."idEmpleado") AS "itemsAsignados",
+    CASE
+      WHEN COUNT(*) = 0 THEN NULL
+      WHEN COUNT(*) FILTER (WHERE ip."idEmpleado" IS NULL) > 0 THEN NULL
+      WHEN COUNT(DISTINCT ip."idEmpleado") = 1 THEN MAX(em.nombres || ' ' || em.apellidos)
+      ELSE 'Varios'
+    END AS "empleadoAsignado"
   FROM "itemPedido" ip
-  LEFT JOIN empleado e2 ON e2."idEmpleado" = ip."idEmpleado"
+  LEFT JOIN estado e2 ON e2."idEstado" = ip."idEstado"
+  LEFT JOIN empleado em ON em."idEmpleado" = ip."idEmpleado"
   WHERE ip."idPedido" = "${TABLE}"."idPedido"
-) as "empleadoAsignado"`;
+) ri ON true`;
 
 // Fotos de referencia de TODOS los ítems del pedido, juntas en un solo
 // arreglo (para la tarjeta de "Hoja de trabajo": mostrar si tiene o no
@@ -95,6 +78,7 @@ const BASE_QUERY = (qb = db) =>
     .leftJoin("cliente as c", "c.idCliente", `${TABLE}.idCliente`)
     .leftJoin("estado as e", "e.idEstado", `${TABLE}.idEstado`)
     .leftJoin("tipoPedido as tp", "tp.idTipoPedido", `${TABLE}.idTipoPedido`)
+    .joinRaw(RESUMEN_ITEMS_JOIN)
     .select(
       `${TABLE}.*`,
       qb.raw(`c.nombres || ' ' || c.apellidos as "nombreCliente"`),
@@ -102,10 +86,10 @@ const BASE_QUERY = (qb = db) =>
       `e.nombre as nombreEstado`,
       `tp.nombre as nombreTipoPedido`,
       qb.raw(TOTAL_ABONADO),
-      qb.raw(TOTAL_ITEMS),
-      qb.raw(ITEMS_TERMINADOS),
-      qb.raw(ITEMS_ASIGNADOS),
-      qb.raw(EMPLEADO_ASIGNADO),
+      "ri.totalItems",
+      "ri.itemsTerminados",
+      "ri.itemsAsignados",
+      "ri.empleadoAsignado",
       qb.raw(FOTOS_PEDIDO)
     );
 
@@ -278,15 +262,17 @@ export const updatePedido = async (idPedido, pedido) => {
 
     if (anterior) await terminarItemsAlCerrarPedido(idPedido, anterior.idEstado, pedido.idEstado, trx);
 
-    // La comisión de valor fijo y los insumos son solo para confecciones: si
-    // el pedido deja de serlo, sus ítems sin pagar vuelven a pagarse por %
-    // y sin descuento de insumos.
+    // La comisión de valor fijo es solo de confecciones y los insumos solo
+    // de arreglos: si el pedido cambia de tipo, sus ítems sin pagar pierden
+    // el valor que ya no aplica.
     const tipo = await trx("tipoPedido").where({ idTipoPedido: pedido.idTipoPedido }).first("nombre");
     if (!/confecci/i.test(tipo?.nombre ?? "")) {
-      await trx("itemPedido")
-        .where({ idPedido, pagado: false })
-        .where((q) => q.whereNotNull("valorComision").orWhereNotNull("valorInsumos"))
-        .update({ valorComision: null, valorInsumos: null });
+      await trx("itemPedido").where({ idPedido, pagado: false })
+        .whereNotNull("valorComision").update({ valorComision: null });
+    }
+    if (!/arreglo/i.test(tipo?.nombre ?? "")) {
+      await trx("itemPedido").where({ idPedido, pagado: false })
+        .whereNotNull("valorInsumos").update({ valorInsumos: null });
     }
 
     // "Estado del pedido" también se puede editar a mano acá (sin pasar por

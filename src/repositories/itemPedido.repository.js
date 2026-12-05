@@ -296,22 +296,23 @@ export const getItemPedidoById = async (idItemPedido, qb = db) => {
 };
 
 /**
- * Valores que solo aplican a ítems de CONFECCIÓN (comisión fija e insumos
- * que se le cobran al empleado; en arreglos siempre null). undefined = no
- * vino en la petición (al editar, se deja el que ya tenía); "" o null = sin
- * valor.
+ * Valores que solo aplican a un tipo de pedido: la comisión fija es solo de
+ * CONFECCIÓN y los insumos que se le cobran al empleado son solo de ARREGLO
+ * (en el otro tipo siempre null). undefined = no vino en la petición (al
+ * editar, se deja el que ya tenía); "" o null = sin valor.
  */
-const valorSoloConfeccion = async (idPedido, valor, qb = db) => {
+const valorSoloTipo = (regexTipo) => async (idPedido, valor, qb = db) => {
   if (valor === undefined) return undefined;
   const pedido = await qb("pedido as p")
     .leftJoin("tipoPedido as tp", "tp.idTipoPedido", "p.idTipoPedido")
     .where("p.idPedido", idPedido).first("tp.nombre");
-  const esConfeccion = /confecci/i.test(pedido?.nombre ?? "");
-  if (!esConfeccion || valor === null || valor === "") return null;
+  if (!regexTipo.test(pedido?.nombre ?? "") || valor === null || valor === "") return null;
   const v = Number(valor);
   if (!Number.isFinite(v) || v < 0) throw new Error("La comisión y los insumos deben ser números mayores o iguales a 0.");
   return v;
 };
+const valorSoloConfeccion = valorSoloTipo(/confecci/i);
+const valorSoloArreglo = valorSoloTipo(/arreglo/i);
 
 export const createItemPedido = async (item) => {
   const idEmpleado = item.idEmpleado || null;
@@ -326,7 +327,7 @@ export const createItemPedido = async (item) => {
     // app abierta seguía mandando 0 y el ítem quedaba sin pago al empleado.
     comisionEmpleado: Number(item.comisionEmpleado) > 0 ? item.comisionEmpleado : 50,
     valorComision: (await valorSoloConfeccion(item.idPedido, item.valorComision)) ?? null,
-    valorInsumos: (await valorSoloConfeccion(item.idPedido, item.valorInsumos)) ?? null,
+    valorInsumos: (await valorSoloArreglo(item.idPedido, item.valorInsumos)) ?? null,
     descripcion: mayus(item.descripcion),
     observacion: mayus(item.observacion) || null,
     fechaEntrega: parseFecha(item.fechaEntrega),
@@ -366,7 +367,7 @@ export const updateItemPedido = async (idItemPedido, item) => {
     if (fechaAsignado instanceof Date) await verificarCupoDiario(item.valor, idItemPedido, trx);
     const actual = await trx(TABLE).where({ idItemPedido }).first("idPedido");
     const valorComision = await valorSoloConfeccion(actual?.idPedido, item.valorComision, trx);
-    const valorInsumos = await valorSoloConfeccion(actual?.idPedido, item.valorInsumos, trx);
+    const valorInsumos = await valorSoloArreglo(actual?.idPedido, item.valorInsumos, trx);
     const data = {
       idEmpleado,
       idEstado,

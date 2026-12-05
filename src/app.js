@@ -1,6 +1,7 @@
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
+import compression from "compression";
 import path from "path";
 import { fileURLToPath } from "url";
 import clienteRoutes from "./routes/cliente.routes.js";
@@ -28,6 +29,9 @@ const __dirname = path.dirname(__filename);
 const app = express();
 
 app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
+// Comprime las respuestas (la lista de pedidos de la Hoja de trabajo pesa
+// ~1 MB en JSON; comprimida baja a una fracción).
+app.use(compression());
 
 const allowedOrigins = process.env.FRONTEND_ORIGIN
   ? process.env.FRONTEND_ORIGIN.split(",").map((o) => o.trim())
